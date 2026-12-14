@@ -1,0 +1,12 @@
+# API/runtime dependencies. Keep exact pins so every approved image gets the
+# same parser, database driver, and workbook behavior.
+# Stay on PyMuPDF 1.x until the PDF parser and builder are migrated to 2.x.
+fastapi==0.165.1
+cryptography==51.0.1
+openpyxl==3.1.5
+pydantic==2.14.4
+psycopg[binary]==3.3.9
+python-multipart==0.0.34
+PyMuPDF==1.28.2
+requests==2.34.2
+uvicorn[standard]==0.55.0

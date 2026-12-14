@@ -1,0 +1,28 @@
+name: rdgn-ttbill-prod
+
+services:
+  api:
+    image: ${TTBILL_API_IMAGE:?Set TTBILL_API_IMAGE to an approved version tag}
+    restart: unless-stopped
+    environment:
+      TTBILL_DATABASE_URL: ${TTBILL_PROD_DATABASE_URL:?Set TTBILL_PROD_DATABASE_URL to the Neon connection string}
+      TTBILL_INITIAL_ADMIN_SETUP_KEY: ${TTBILL_INITIAL_ADMIN_SETUP_KEY:?Set TTBILL_INITIAL_ADMIN_SETUP_KEY for first Developer password setup}
+      TTBILL_MAIL_SETTINGS_ENCRYPTION_KEY: ${TTBILL_MAIL_SETTINGS_ENCRYPTION_KEY:?Set TTBILL_MAIL_SETTINGS_ENCRYPTION_KEY}
+      TTBILL_STORAGE_DIR: /data
+      TTBILL_MAIL_PROVIDER: graph
+      TTBILL_SENDER: Phonebilling@afdb.org
+      TTBILL_GRAPH_TENANT_ID: ${TTBILL_GRAPH_TENANT_ID:-}
+      TTBILL_GRAPH_CLIENT_ID: ${TTBILL_GRAPH_CLIENT_ID:-}
+      TTBILL_GRAPH_CLIENT_SECRET: ${TTBILL_GRAPH_CLIENT_SECRET:-}
+    ports:
+      - "${TTBILL_API_BIND:-127.0.0.1}:${TTBILL_API_PORT:-8000}:8000"
+    volumes:
+      - ttbill_prod_files:/data
+    networks: [outbound]
+
+volumes:
+  ttbill_prod_files:
+    name: rdgn_ttbill_prod_files
+
+networks:
+  outbound:
