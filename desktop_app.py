@@ -10,6 +10,10 @@ import tempfile
 from datetime import date
 from urllib.parse import quote, urlsplit
 
+import truststore
+
+truststore.inject_into_ssl()
+
 import fitz
 import requests
 from ttbill.auth import DEFAULT_ADMIN_USERNAME

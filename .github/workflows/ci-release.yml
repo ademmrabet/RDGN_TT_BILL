@@ -78,7 +78,7 @@ jobs:
       - name: Package Windows 11 x64 desktop app
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --clean --windowed --onedir --name TT-Bills --icon assets/tt_bills_logo.ico --add-data "assets;assets" --collect-all fitz desktop_app.py
+          pyinstaller --noconfirm --clean --windowed --onedir --name TT-Bills --icon assets/tt_bills_logo.ico --add-data "assets;assets" --collect-all fitz --collect-all truststore desktop_app.py
           New-Item -ItemType Directory -Force artifacts | Out-Null
           Compress-Archive -Path dist/TT-Bills -DestinationPath artifacts/TT-Bills-Windows-x64.zip -Force
       - name: Compile Windows installer
