@@ -91,6 +91,8 @@ jobs:
     name: Validate and package Windows desktop app
     needs: [validate, release_version]
     runs-on: windows-latest
+    env:
+      TTBILL_BUILD_VERSION: ${{ needs.release_version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -104,8 +106,6 @@ jobs:
         run: python -m pytest -v tests/test_desktop_client.py
       - name: Prepare app icon and version
         shell: pwsh
-        env:
-          TTBILL_BUILD_VERSION: ${{ needs.release_version.outputs.version }}
         run: |
           if ([string]::IsNullOrWhiteSpace($env:TTBILL_BUILD_VERSION)) {
             throw "The release version output is missing."
@@ -121,6 +121,9 @@ jobs:
       - name: Compile Windows installer
         shell: pwsh
         run: |
+          if ([string]::IsNullOrWhiteSpace($env:TTBILL_BUILD_VERSION)) {
+            throw "The release version output is missing for installer compilation."
+          }
           choco install innosetup --yes --no-progress
           $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
           $sourceScript = Join-Path $env:GITHUB_WORKSPACE "installer\TT-Bills.iss"
