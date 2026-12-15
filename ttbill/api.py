@@ -648,6 +648,7 @@ class StaffUpdate(ActiveDates):
     call_minutes_allocated: float | None = Field(default=None, ge=0, le=1000000)
     employment_start_month: int | None = Field(default=None, ge=1, le=12)
     employment_start_year: int | None = Field(default=None, ge=1900, le=2200)
+    pdf_name_override: str | None = Field(default=None, max_length=120)
 
     @model_validator(mode="after")
     def normalize_name_fields(self):
@@ -674,6 +675,8 @@ class StaffUpdate(ActiveDates):
             self.manager_title = titles[title_key]
         else:
             self.manager_title = None
+        if self.pdf_name_override is not None:
+            self.pdf_name_override = self.pdf_name_override.strip() or None
         if (self.employment_start_month is None) != (self.employment_start_year is None):
             raise ValueError("Choose both the employment start month and year.")
         if self.employment_start_month is not None:
@@ -944,7 +947,7 @@ def dashboard_chart_data(chart_id: int, year: int, connection=Depends(get_db), u
 def directory(connection=Depends(get_db)):
     staff_rows = connection.execute(
         """SELECT per_number,name,first_name,last_name,email,is_manager,manager_title,active,
-        active_from,inactive_from,directory_added_at,employment_start_month,employment_start_year
+        active_from,inactive_from,directory_added_at,employment_start_month,employment_start_year,pdf_name_override
         FROM staff ORDER BY name,per_number"""
     ).fetchall()
     line_rows = connection.execute(
@@ -1004,16 +1007,16 @@ def update_staff(per_number: str, payload: StaffUpdate, connection=Depends(get_d
 
     connection.execute(
         """INSERT INTO staff(per_number,name,first_name,last_name,email,is_manager,manager_title,active,
-        active_from,inactive_from,employment_start_month,employment_start_year)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(per_number) DO UPDATE SET name=excluded.name,
+        active_from,inactive_from,employment_start_month,employment_start_year,pdf_name_override)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(per_number) DO UPDATE SET name=excluded.name,
         first_name=excluded.first_name,last_name=excluded.last_name,email=excluded.email,
         is_manager=excluded.is_manager,manager_title=excluded.manager_title,
         active=excluded.active,active_from=excluded.active_from,
         inactive_from=excluded.inactive_from,employment_start_month=excluded.employment_start_month,
-        employment_start_year=excluded.employment_start_year""",
+        employment_start_year=excluded.employment_start_year,pdf_name_override=excluded.pdf_name_override""",
         (per_number, payload.name, payload.first_name, payload.last_name, payload.email,
          int(payload.is_manager), payload.manager_title, int(payload.active), payload.active_from, inactive_from,
-         payload.employment_start_month, payload.employment_start_year),
+         payload.employment_start_month, payload.employment_start_year, payload.pdf_name_override),
     )
     if stored_phone:
         line_display_name = f"{payload.first_name} {payload.last_name}".strip()

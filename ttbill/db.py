@@ -12,7 +12,8 @@ CREATE TABLE IF NOT EXISTS staff(
   is_manager INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1,
   active_from TEXT, inactive_from TEXT,
   directory_added_at DATE NOT NULL DEFAULT CURRENT_DATE,
-  employment_start_month SMALLINT, employment_start_year SMALLINT
+  employment_start_month SMALLINT, employment_start_year SMALLINT,
+  pdf_name_override TEXT
 );
 CREATE TABLE IF NOT EXISTS lines(
   phone TEXT PRIMARY KEY, plan TEXT, per_number TEXT REFERENCES staff(per_number),
@@ -211,7 +212,8 @@ def initialize_database(connection):
                   ("active", "INTEGER NOT NULL DEFAULT 1"),
                   ("active_from", "TEXT"), ("inactive_from", "TEXT"),
                   ("directory_added_at", "DATE"),
-                  ("employment_start_month", "SMALLINT"), ("employment_start_year", "SMALLINT")],
+                  ("employment_start_month", "SMALLINT"), ("employment_start_year", "SMALLINT"),
+                  ("pdf_name_override", "TEXT")],
         "lines": [("active_from", "TEXT"), ("inactive_from", "TEXT"),
                   ("internet_allocated_gb", "NUMERIC(12,3)"),
                   ("call_minutes_allocated", "NUMERIC(12,2)")],
@@ -350,7 +352,7 @@ def active_period_overlaps(active_from, inactive_from, month):
 def lines_for_month(con, month):
     """Return registered lines that overlap a month and their owner snapshot."""
     rows = con.execute("""SELECT l.*,s.name AS staff_name,s.first_name AS staff_first_name,
-        s.last_name AS staff_last_name,s.manager_title,s.email,s.is_manager,s.active AS staff_active,
+        s.last_name AS staff_last_name,s.manager_title,s.pdf_name_override,s.email,s.is_manager,s.active AS staff_active,
         s.active_from AS staff_active_from,s.inactive_from AS staff_inactive_from
         FROM lines l LEFT JOIN staff s ON s.per_number=l.per_number ORDER BY l.phone""").fetchall()
     out = []

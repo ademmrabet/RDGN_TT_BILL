@@ -41,6 +41,9 @@ def _staff_name_parts(owner):
 
 
 def _pdf_name_label(owner):
+    custom_label = str(owner.get("pdf_name_override") or "").strip()
+    if custom_label:
+        return custom_label
     first_name, last_name = _staff_name_parts(owner)
     if owner.get("is_manager"):
         title = str(owner.get("manager_title") or "").strip()
@@ -157,7 +160,8 @@ def process_month(con, month, pdf_paths, out_dir):
                 owner = registered[phone]
                 line_bill_id = db.save_line_bill(con, month, owner["phone"], invoice_id, rec, owner["per_number"])
                 label = _pdf_name_label(owner)
-                basename = _safe_name(label)
+                month_label = month.replace("-", "")
+                basename = _safe_name(f"{month_label} - {label}")
                 if label_counts.get(label.casefold(), 0) > 1 or basename.casefold() in used_names:
                     basename = f"{basename} ({_safe_name(phone)})"
                 used_names.add(basename.casefold())

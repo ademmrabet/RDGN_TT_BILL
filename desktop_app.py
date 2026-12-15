@@ -639,6 +639,16 @@ class EditRecordDialog(QDialog):
             form.addRow(label, edit)
             self.fields[key] = edit
 
+        self.fields["pdf_name_override"] = QLineEdit(str(values.get("pdf_name_override") or ""))
+        self.fields["pdf_name_override"].setPlaceholderText("Name only; month and .pdf are added automatically")
+        form.addRow("Extracted PDF name", self.fields["pdf_name_override"])
+        pdf_name_note = QLabel(
+            "Example: 202611 - your name.pdf. Leave blank to use the default first-name or manager-title format."
+        )
+        pdf_name_note.setWordWrap(True)
+        pdf_name_note.setObjectName("muted")
+        form.addRow("Filename preview", pdf_name_note)
+
         self.fields["phone"] = QLineEdit(str(values.get("phone") or ""))
         self.fields["phone"].setPlaceholderText("+216 XX XXX XXX · leave blank until issued")
         if values.get("phone"):
