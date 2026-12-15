@@ -630,6 +630,8 @@ class ActiveDates(BaseModel):
 
     @model_validator(mode="after")
     def validate_date_range(self):
+        if not self.active and not self.inactive_from:
+            raise ValueError("Set the last active day before marking this record inactive.")
         if self.active_from and self.inactive_from and self.inactive_from < self.active_from:
             raise ValueError("The last active day cannot be before the active-from date.")
         return self
@@ -702,12 +704,6 @@ class LineUpdate(ActiveDates):
     file_label: str | None = None
     internet_allocated_gb: float | None = Field(default=None, ge=0, le=100000)
     call_minutes_allocated: float | None = Field(default=None, ge=0, le=1000000)
-
-    @model_validator(mode="after")
-    def require_deactivation_date(self):
-        if not self.active and not self.inactive_from:
-            raise ValueError("Set the last active day before marking this line inactive.")
-        return self
 
 
 class DeclarationUpdate(BaseModel):
