@@ -123,7 +123,25 @@ jobs:
         run: |
           choco install innosetup --yes --no-progress
           $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
-          & $iscc "/DMyAppVersion=$env:TTBILL_BUILD_VERSION" "installer\TT-Bills.iss"
+          $sourceScript = Join-Path $env:GITHUB_WORKSPACE "installer\TT-Bills.iss"
+          $buildScript = Join-Path $env:GITHUB_WORKSPACE "installer\TT-Bills.CI.iss"
+          $source = [System.IO.File]::ReadAllText($sourceScript)
+          $defaultVersion = '#define MyAppVersion "0.1.0"'
+          if (-not $source.Contains($defaultVersion)) {
+            throw "Could not find the default MyAppVersion definition in TT-Bills.iss."
+          }
+          $versionDefinition = "#define MyAppVersion `"$($env:TTBILL_BUILD_VERSION)`""
+          $buildSource = $source.Replace($defaultVersion, $versionDefinition)
+          [System.IO.File]::WriteAllText($buildScript, $buildSource, [System.Text.UTF8Encoding]::new($false))
+          try {
+            & $iscc $buildScript
+            if ($LASTEXITCODE -ne 0) {
+              throw "Inno Setup compiler exited with code $LASTEXITCODE."
+            }
+          }
+          finally {
+            Remove-Item $buildScript -ErrorAction SilentlyContinue
+          }
       - uses: actions/upload-artifact@v6
         with:
           name: TT-Bills-Windows-x64
