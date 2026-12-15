@@ -48,11 +48,11 @@ var
 procedure InitializeWizard;
 begin
   ServicePage := CreateInputQueryPage(wpSelectDir,
-    'Connect to your TT Bills service',
-    'Enter the internal Production API address supplied by your administrator.',
-    'The address must use HTTPS. You can change it later from the sign-in screen.');
-  ServicePage.Add('Production API URL', False);
-  ServicePage.Values[0] := 'https://ttbill.internal';
+    'Connect to TT Bills on this computer',
+    'The local API connects securely to your Neon Production database.',
+    'Use the default local address unless your setup guide says otherwise.');
+  ServicePage.Add('Local Production API URL', False);
+  ServicePage.Values[0] := 'http://127.0.0.1:8000';
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -62,8 +62,9 @@ begin
   Result := True;
   if CurPageID = ServicePage.ID then begin
     Address := Trim(ServicePage.Values[0]);
-    if (Copy(Lowercase(Address), 1, 8) <> 'https://') or (Pos(' ', Address) > 0) then begin
-      MsgBox('Enter a complete HTTPS address for the internal Production service.', mbError, MB_OK);
+    Address := Lowercase(Address);
+    if (Address <> 'http://127.0.0.1:8000') then begin
+      MsgBox('Use the local API address http://127.0.0.1:8000.', mbError, MB_OK);
       Result := False;
     end;
   end;

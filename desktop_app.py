@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import hashlib
 import hmac
+from ipaddress import ip_address
 import subprocess
 import sys
 import tempfile
@@ -32,7 +33,24 @@ from PySide6.QtWidgets import (
 
 APP_NAME = "TT Bills"
 GITHUB_REPOSITORY = "ademmrabet/RDGN_TT_BILL"
-DEFAULT_URLS = {"Development": "http://127.0.0.1:8000", "Production": "https://ttbill.internal"}
+DEFAULT_URLS = {"Production": "http://127.0.0.1:8000"}
+
+
+def valid_production_url(value: str) -> bool:
+    parsed = urlsplit(value.strip())
+    if not parsed.netloc or not parsed.hostname or parsed.username or parsed.password:
+        return False
+    if parsed.scheme == "https":
+        return True
+    if parsed.scheme != "http":
+        return False
+    host = parsed.hostname.casefold()
+    if host == "localhost":
+        return True
+    try:
+        return ip_address(host).is_loopback
+    except ValueError:
+        return False
 try:
     from build_version import APP_VERSION
 except ImportError:
@@ -336,24 +354,15 @@ class MailSettingsDialog(QDialog):
     def __init__(self, api: ApiClient, parent=None):
         super().__init__(parent)
         self.api = api
-        self.setWindowTitle("Phonebilling mailbox")
+        self.setWindowTitle("Gmail mailbox")
         self.setMinimumWidth(570)
         self.settings = api.get("/api/v1/admin/mail-settings")
         layout = QVBoxLayout(self)
-        intro = QLabel("Credentials are encrypted on the API server and are never stored on this laptop. Leave secret fields blank to keep the saved value.")
+        intro = QLabel("Use a Gmail App Password, not your regular account password. The app password is encrypted before it is saved in Neon. Leave it blank to keep the saved value.")
         intro.setWordWrap(True)
         layout.addWidget(intro)
         form = QFormLayout()
-        self.provider = QComboBox()
-        self.provider.addItem("Microsoft Graph · Phonebilling", "graph")
-        self.provider.addItem("SMTP · Gmail testing", "smtp")
-        self.provider.setCurrentIndex(max(0, self.provider.findData(self.settings["provider"])))
         self.sender = QLineEdit(self.settings.get("sender", ""))
-        self.graph_tenant = QLineEdit(self.settings.get("graph_tenant_id", ""))
-        self.graph_client = QLineEdit(self.settings.get("graph_client_id", ""))
-        self.graph_secret = QLineEdit()
-        self.graph_secret.setEchoMode(QLineEdit.EchoMode.Password)
-        self.graph_secret.setPlaceholderText("Saved; leave blank to keep" if self.settings.get("has_graph_secret") else "Required for Graph")
         self.smtp_host = QLineEdit(self.settings.get("smtp_host", "smtp.gmail.com"))
         self.smtp_port = QLineEdit(str(self.settings.get("smtp_port", 587)))
         self.smtp_username = QLineEdit(self.settings.get("smtp_username", ""))
@@ -363,9 +372,7 @@ class MailSettingsDialog(QDialog):
         self.test_recipient = QLineEdit()
         self.test_recipient.setPlaceholderText("Your email address")
         for label, widget in [
-            ("Provider", self.provider), ("Mailbox sender", self.sender),
-            ("Graph tenant ID", self.graph_tenant), ("Graph application ID", self.graph_client),
-            ("Graph client secret", self.graph_secret), ("SMTP host", self.smtp_host),
+            ("Gmail address (sender)", self.sender), ("SMTP host", self.smtp_host),
             ("SMTP port", self.smtp_port), ("SMTP username", self.smtp_username),
             ("SMTP password / app password", self.smtp_password), ("Test recipient", self.test_recipient),
         ]:
@@ -392,9 +399,7 @@ class MailSettingsDialog(QDialog):
         except ValueError as error:
             raise ApiError("Enter a valid SMTP port number.") from error
         return {
-            "provider": self.provider.currentData(), "sender": self.sender.text().strip(),
-            "graph_tenant_id": self.graph_tenant.text().strip(),
-            "graph_client_id": self.graph_client.text().strip(), "graph_client_secret": self.graph_secret.text(),
+            "provider": "smtp", "sender": self.sender.text().strip(),
             "smtp_host": self.smtp_host.text().strip(), "smtp_port": smtp_port,
             "smtp_username": self.smtp_username.text().strip(), "smtp_password": self.smtp_password.text(),
         }
@@ -406,7 +411,7 @@ class MailSettingsDialog(QDialog):
             QMessageBox.warning(self, "Mailbox settings could not be saved", str(error))
             return False
         self.settings.update(result)
-        QMessageBox.information(self, "Mailbox settings saved", "Mailbox configuration was saved securely on the API server.")
+        QMessageBox.information(self, "Gmail settings saved", "The Gmail settings were encrypted and saved in Neon Production.")
         return True
 
     def _test(self):
@@ -431,16 +436,14 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self.settings = settings
         self.profile = profile
-        self.setWindowTitle("Service addresses")
+        self.setWindowTitle("Local service address")
         self.setMinimumWidth(480)
         layout = QVBoxLayout(self)
         form = QFormLayout()
-        self.dev_url = QLineEdit(default_url(settings, "Development"))
-        self.prod_url = QLineEdit(default_url(settings, "Production"))
-        form.addRow("Development API URL", self.dev_url)
-        form.addRow("Production API URL", self.prod_url)
+        self.api_url = QLineEdit(default_url(settings, "Production"))
+        form.addRow("Local API URL", self.api_url)
         layout.addLayout(form)
-        note = QLabel("The desktop app connects to the API. Database and mailbox credentials stay on the API server.")
+        note = QLabel("The API runs on this computer and connects to the Neon Production database.")
         note.setWordWrap(True)
         note.setObjectName("muted")
         layout.addWidget(note)
@@ -450,16 +453,11 @@ class SettingsDialog(QDialog):
         layout.addWidget(buttons)
 
     def _save(self):
-        dev_url = self.dev_url.text().strip()
-        prod_url = self.prod_url.text().strip()
-        if urlsplit(dev_url).scheme not in {"http", "https"} or not urlsplit(dev_url).netloc:
-            QMessageBox.warning(self, "Invalid Development URL", "Enter a complete Development API URL.")
+        api_url = self.api_url.text().strip()
+        if not valid_production_url(api_url):
+            QMessageBox.warning(self, "Invalid API URL", "Use HTTPS, or HTTP with localhost/127.0.0.1 for the local API.")
             return
-        if urlsplit(prod_url).scheme != "https" or not urlsplit(prod_url).netloc:
-            QMessageBox.warning(self, "Invalid Production URL", "Production must use an internal HTTPS URL.")
-            return
-        self.settings.setValue("urls/Development", dev_url)
-        self.settings.setValue("urls/Production", prod_url)
+        self.settings.setValue("urls/Production", api_url)
         self.accept()
 
 
@@ -520,9 +518,7 @@ class LoginDialog(QDialog):
         self.settings = settings
         self.api = None
         self.user = None
-        self.profile = initial_profile or settings_value(settings, "profile", "Production")
-        if self.profile not in DEFAULT_URLS:
-            self.profile = "Production"
+        self.profile = "Production"
         self.setWindowTitle("Sign in · TT Bills")
         self.setWindowIcon(app_icon())
         self.setMinimumWidth(480)
@@ -542,14 +538,11 @@ class LoginDialog(QDialog):
         layout.addLayout(brand)
         layout.addWidget(subtitle)
         form = QFormLayout()
-        self.profile_box = QComboBox()
-        self.profile_box.addItem("Production")
         self.api_url = QLineEdit(default_url(settings, self.profile))
         self.username = QLineEdit(settings_value(settings, "last_username", DEFAULT_ADMIN_USERNAME))
         self.password = QLineEdit()
         self.password.setEchoMode(QLineEdit.EchoMode.Password)
         self.password.setPlaceholderText("Your account password")
-        form.addRow("Environment", self.profile_box)
         form.addRow("Service address", self.api_url)
         form.addRow("Username", self.username)
         form.addRow("Password", self.password)
@@ -571,42 +564,12 @@ class LoginDialog(QDialog):
         self.login_button.clicked.connect(self._login)
         actions.addWidget(self.login_button)
         layout.addLayout(actions)
-        self.profile_box.currentTextChanged.connect(self._profile_changed)
-        self.username.textChanged.connect(self._sync_environment_choices)
         self.password.returnPressed.connect(self._login)
-        self._sync_environment_choices()
-
-    def _sync_environment_choices(self, *_args):
-        username = self.username.text().strip().upper()
-        allowed = self.settings.value("development_accounts", [])
-        if isinstance(allowed, str):
-            allowed = [item.strip().upper() for item in allowed.split(",") if item.strip()]
-        else:
-            allowed = [str(item).upper() for item in allowed]
-        can_see_dev = username == DEFAULT_ADMIN_USERNAME or username in set(allowed)
-        selected = self.profile if self.profile == "Development" and can_see_dev else "Production"
-        self.profile_box.blockSignals(True)
-        self.profile_box.clear()
-        self.profile_box.addItem("Production")
-        if can_see_dev:
-            self.profile_box.addItem("Development")
-        self.profile_box.setCurrentText(selected)
-        self.profile_box.blockSignals(False)
-        self.profile = selected
-        self.api_url.setText(default_url(self.settings, selected))
-
-    def _profile_changed(self, profile):
-        if profile not in DEFAULT_URLS:
-            return
-        self.profile = profile
-        self.api_url.setText(default_url(self.settings, profile))
-        self.password.clear()
 
     def _valid_url(self):
         base_url = self.api_url.text().strip()
-        parsed = urlsplit(base_url)
-        if parsed.scheme not in ({"http", "https"} if self.profile == "Development" else {"https"}) or not parsed.netloc:
-            QMessageBox.warning(self, "Invalid service address", "Production must use HTTPS; enter a complete API address.")
+        if not valid_production_url(base_url):
+            QMessageBox.warning(self, "Invalid service address", "Use HTTPS, or HTTP with localhost/127.0.0.1 for the local API.")
             return None
         return base_url.rstrip("/")
 
@@ -638,17 +601,6 @@ class LoginDialog(QDialog):
             token = result["access_token"]
             client = ApiClient(base_url, token)
             profile = client.get("/api/v1/auth/me")
-            if self.profile == "Development" and "environment.development" not in profile.get("permissions", []):
-                client.post("/api/v1/auth/logout")
-                raise ApiError("This account is not allowed to use the Development environment.", status_code=403)
-            if "environment.development" in profile.get("permissions", []):
-                allowed = self.settings.value("development_accounts", [])
-                if isinstance(allowed, str):
-                    allowed = [item.strip().upper() for item in allowed.split(",") if item.strip()]
-                username_key = username.strip().upper()
-                if username_key not in {str(item).upper() for item in allowed}:
-                    allowed = list(allowed) + [username_key]
-                    self.settings.setValue("development_accounts", allowed)
             self.api = client
             self.user = profile
             self.settings.setValue(f"urls/{self.profile}", base_url)
@@ -1327,7 +1279,7 @@ class MainWindow(QMainWindow):
         self.setup_code_button.clicked.connect(lambda: self._safe(self.issue_account_setup_code))
         self.roles_button = QPushButton("Manage roles")
         self.roles_button.clicked.connect(lambda: self._safe(self.manage_roles))
-        self.mail_settings_button = QPushButton("Phonebilling mail settings")
+        self.mail_settings_button = QPushButton("Gmail sending settings")
         self.mail_settings_button.clicked.connect(lambda: self._safe(self.open_mail_settings))
         for button in [self.add_account_button, self.edit_account_button, self.setup_code_button,
                        self.roles_button, self.mail_settings_button]:
@@ -2063,7 +2015,7 @@ class MainWindow(QMainWindow):
             return
         fmt = self.bill_format.currentData()
         names = "\n".join(f"{row['staff_name'] or row['display_name']} — {row['email']}" for row in rows)
-        if QMessageBox.question(self, "Confirm email", f"Environment: {self.profile}\nSend {len(rows)} bill(s) from Phonebilling using the {fmt} format?\n\n{names}") != QMessageBox.StandardButton.Yes:
+        if QMessageBox.question(self, "Confirm email", f"Send {len(rows)} bill(s) using the configured Gmail account and {fmt} format?\n\n{names}") != QMessageBox.StandardButton.Yes:
             return
         sent = 0
         failed = []
@@ -2163,7 +2115,7 @@ class MainWindow(QMainWindow):
         self.reminder_note.setText(f"{len(rows)} reminder(s) are due. Follow-ups become due 14 days after transmission; failed attempts can be retried after 24 hours.")
 
     def send_reminders(self):
-        if QMessageBox.question(self, "Send reminders", "Send all currently due reminders from the Phonebilling mailbox?") != QMessageBox.StandardButton.Yes:
+        if QMessageBox.question(self, "Send reminders", "Send all currently due reminders using the configured Gmail account?") != QMessageBox.StandardButton.Yes:
             return
         result = self.api.post("/api/v1/reminders/send", timeout=300)
         QMessageBox.information(self, "Reminder results", f"Sent: {len(result['sent'])}\nFailed: {len(result['failed'])}")

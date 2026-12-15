@@ -50,7 +50,7 @@ def _mail_config(connection):
         except (InvalidToken, ValueError, UnicodeError, json.JSONDecodeError) as error:
             raise HTTPException(status_code=503, detail="Saved mailbox settings could not be decrypted.") from error
     return {
-        "provider": os.environ.get("TTBILL_MAIL_PROVIDER", "graph").strip().lower(),
+        "provider": os.environ.get("TTBILL_MAIL_PROVIDER", "smtp").strip().lower(),
         "sender": os.environ.get("TTBILL_SENDER", "").strip(),
         "graph_tenant_id": os.environ.get("TTBILL_GRAPH_TENANT_ID", "").strip(),
         "graph_client_id": os.environ.get("TTBILL_GRAPH_CLIENT_ID", "").strip(),
@@ -469,7 +469,7 @@ def list_app_accounts(connection=Depends(get_db)):
 def _role_has_admin_access(connection, role_id: int) -> bool:
     return bool(connection.execute(
         """SELECT 1 FROM role_permissions WHERE role_id=? AND permission_code IN
-        ('accounts.manage','roles.manage','mail.settings.manage','environment.development') LIMIT 1""",
+        ('accounts.manage','roles.manage','mail.settings.manage') LIMIT 1""",
         (role_id,),
     ).fetchone())
 
@@ -516,9 +516,9 @@ def update_app_account(user_id: int, payload: AppAccountUpdate, connection=Depen
     if "roles.manage" not in actor["permissions"]:
         if any(_role_has_admin_access(connection, role["id"]) for role in roles):
             raise HTTPException(status_code=403, detail="You cannot assign administrative permissions.")
-        restricted = {"accounts.manage", "roles.manage", "mail.settings.manage", "environment.development"}
+        restricted = {"accounts.manage", "roles.manage", "mail.settings.manage"}
         if any(payload.permission_overrides.get(code) == "allow" for code in restricted):
-            raise HTTPException(status_code=403, detail="You cannot grant administrator or Development access.")
+            raise HTTPException(status_code=403, detail="You cannot grant administrator access.")
     connection.execute(
         "UPDATE app_users SET display_name=?,active=? WHERE id=?",
         (payload.display_name.strip(), int(payload.active), user_id),
@@ -555,7 +555,7 @@ def reset_account_setup_code(user_id: int, connection=Depends(get_db)):
 
 def _public_mail_config(config):
     return {
-        "provider": config.get("provider", "graph"),
+        "provider": config.get("provider", "smtp"),
         "sender": config.get("sender") or default_sender(config),
         "graph_tenant_id": config.get("graph_tenant_id", ""),
         "graph_client_id": config.get("graph_client_id", ""),

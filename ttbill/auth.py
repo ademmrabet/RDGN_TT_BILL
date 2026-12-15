@@ -12,7 +12,6 @@ PASSWORD_ITERATIONS = 600_000
 DEFAULT_ADMIN_USERNAME = "MAD500279"
 
 PERMISSIONS = {
-    "environment.development": "Use the Development environment",
     "dashboard.view": "View annual dashboard and charts",
     "dashboard.charts.manage": "Create and manage dashboard charts",
     "directory.view": "View staff and phone directory",
@@ -29,7 +28,7 @@ PERMISSIONS = {
     "reminders.send": "Send due reminders",
     "accounts.manage": "Create, edit, and disable app accounts",
     "roles.manage": "Create roles and change their permissions",
-    "mail.settings.manage": "Configure and test the Phonebilling mailbox",
+    "mail.settings.manage": "Configure and test the Gmail sending account",
 }
 
 DEFAULT_ROLE_PERMISSIONS = {

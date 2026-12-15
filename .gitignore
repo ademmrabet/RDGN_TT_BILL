@@ -1,5 +1,6 @@
 .venv/
 .env
+production.env
 __pycache__/
 *.py[cod]
 ttbill.db
