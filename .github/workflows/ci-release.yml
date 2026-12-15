@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  release-version:
+  release_version:
     name: Choose release version
     runs-on: ubuntu-latest
     outputs:
@@ -89,7 +89,7 @@ jobs:
 
   desktop-build:
     name: Validate and package Windows desktop app
-    needs: [validate, release-version]
+    needs: [validate, release_version]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -105,8 +105,11 @@ jobs:
       - name: Prepare app icon and version
         shell: pwsh
         env:
-          TTBILL_BUILD_VERSION: ${{ needs.release-version.outputs.version }}
+          TTBILL_BUILD_VERSION: ${{ needs.release_version.outputs.version }}
         run: |
+          if ([string]::IsNullOrWhiteSpace($env:TTBILL_BUILD_VERSION)) {
+            throw "The release version output is missing."
+          }
           & "$env:GITHUB_WORKSPACE\tools\build_icon.ps1"
           [System.IO.File]::WriteAllText("build_version.py", "APP_VERSION = `"$env:TTBILL_BUILD_VERSION`"`n")
       - name: Package Windows 11 x64 desktop app
@@ -188,7 +191,7 @@ jobs:
   publish-validated-release:
     name: Publish validated release
     if: github.event_name == 'push'
-    needs: [desktop-build, container-build, release-version]
+    needs: [desktop-build, container-build, release_version]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -198,7 +201,7 @@ jobs:
           fetch-depth: 0
       - name: Require a semantic version tag on main
         env:
-          RELEASE_TAG: ${{ needs.release-version.outputs.tag }}
+          RELEASE_TAG: ${{ needs.release_version.outputs.tag }}
         run: |
           if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "Release tags must use vMAJOR.MINOR.PATCH." >&2
@@ -220,7 +223,7 @@ jobs:
           path: release-assets
       - name: Tag the validated API image for Production
         env:
-          RELEASE_TAG: ${{ needs.release-version.outputs.tag }}
+          RELEASE_TAG: ${{ needs.release_version.outputs.tag }}
         run: |
           docker load --input ttbill-api.tar
           docker tag "ttbill-api:$GITHUB_SHA" "rdgn-ttbill-api:$RELEASE_TAG"
@@ -229,7 +232,7 @@ jobs:
       - name: Publish release to this repository
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ needs.release-version.outputs.tag }}
+          RELEASE_TAG: ${{ needs.release_version.outputs.tag }}
         run: |
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" \
