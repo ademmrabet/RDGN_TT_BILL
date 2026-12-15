@@ -25,7 +25,7 @@ The desktop app exposes only Production. The CI workflow still uses a disposable
 
 The supported target is 64-bit Windows 11 23H2 or newer. The installer is per-user and does not require administrator rights. Its short wizard uses the local API address `http://127.0.0.1:8000`, lets the user choose an install location and optional desktop shortcut, creates a Start menu shortcut, and offers to launch the app. Users can change the address from the sign-in screen. The icon uses the TT Bills phone-and-invoice logo in [assets/tt_bills_logo.svg](assets/tt_bills_logo.svg).
 
-The app checks the public GitHub repository for the latest published release after sign-in and every 10 minutes while open. If there is a newer validated release, it displays an update notice; the user chooses whether to download and run the installer. The installer checksum is verified before it opens. This check requires the laptop to reach GitHub. A push to `main` runs CI but does not publish a Production release: a semantic version tag such as `v1.2.0` is required, and every validation/build job must pass first.
+The app checks the public GitHub repository for the latest published release after sign-in and every 10 minutes while open. If there is a newer validated release, it displays an update notice; the user chooses whether to download and run the installer. The installer checksum is verified before it opens. This check requires the laptop to reach GitHub. Every push to `main` runs CI; after all validation and build jobs pass, the workflow automatically creates the next patch release (for example, `v1.0.2` becomes `v1.0.3`). Major or minor releases can still be created with an explicit semantic version tag.
 
 To run from source with Python 3.12:
 
@@ -87,7 +87,7 @@ python -m pytest -v --ignore=tests/test_desktop_client.py
 python -m pytest -v tests/test_desktop_client.py
 ```
 
-The CI workflow runs lint, unit and PostgreSQL integration tests, desktop-client tests, Windows packaging and installer compilation, API container build, and a container health check. The Production release job runs only for semantic version tags on commits already merged to `main`, and waits for every build and test job. It publishes the setup executable, portable ZIP, matching API image tar, and SHA-256 sums. The desktop update notice only appears for a published release with the installer asset.
+The CI workflow runs lint, unit and PostgreSQL integration tests, desktop-client tests, Windows packaging and installer compilation, API container build, and a container health check. The release job waits for every validation and build job before creating a tag and publishing the setup executable, portable ZIP, matching API image tar, and SHA-256 sums. Explicit semantic version tags are also supported, but must point to a commit already merged to `main`. The desktop update notice only appears for a published release with the installer asset.
 
 The GitHub repository and its releases are public. Never put database URLs, mailbox passwords, invoice PDFs, personal data, or private environment files in a commit or release. GitHub distributes the installer and API image; the local API and Neon Production database provide the runtime service and data.
 

@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDateEdit, QDialog, QDialogButtonBox,
     QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QScrollArea,
-    QSplitter, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit,
+    QSpinBox, QSplitter, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit,
     QVBoxLayout, QWidget,
 )
 
@@ -619,7 +619,7 @@ class EditRecordDialog(QDialog):
     def __init__(self, title: str, values: dict, parent=None):
         super().__init__(parent)
         self.setWindowTitle(title)
-        self.setMinimumWidth(460)
+        self.setMinimumWidth(600)
         form = QFormLayout(self)
         form.setContentsMargins(24, 22, 24, 22)
         form.setHorizontalSpacing(18)
@@ -638,6 +638,31 @@ class EditRecordDialog(QDialog):
                 edit.setReadOnly(True)
             form.addRow(label, edit)
             self.fields[key] = edit
+
+        self.fields["phone"] = QLineEdit(str(values.get("phone") or ""))
+        self.fields["phone"].setPlaceholderText("+216 XX XXX XXX · leave blank until issued")
+        if values.get("phone"):
+            self.fields["phone"].setReadOnly(True)
+            self.fields["phone"].setToolTip("Use the number assignment action to replace a saved line safely.")
+        form.addRow("Professional phone number", self.fields["phone"])
+
+        self.fields["plan"] = QLineEdit(str(values.get("plan") or ""))
+        self.fields["plan"].setPlaceholderText("Plan or package name")
+        form.addRow("Plan type", self.fields["plan"])
+
+        self.fields["internet_allocated_gb"] = QDoubleSpinBox()
+        self.fields["internet_allocated_gb"].setRange(0, 100000)
+        self.fields["internet_allocated_gb"].setDecimals(3)
+        self.fields["internet_allocated_gb"].setSuffix(" GB")
+        self.fields["internet_allocated_gb"].setValue(float(values.get("internet_allocated_gb") or 0))
+        form.addRow("Go internet allocated", self.fields["internet_allocated_gb"])
+
+        self.fields["call_minutes_allocated"] = QDoubleSpinBox()
+        self.fields["call_minutes_allocated"].setRange(0, 1000000)
+        self.fields["call_minutes_allocated"].setDecimals(2)
+        self.fields["call_minutes_allocated"].setSuffix(" min")
+        self.fields["call_minutes_allocated"].setValue(float(values.get("call_minutes_allocated") or 0))
+        form.addRow("Call minutes allocated", self.fields["call_minutes_allocated"])
 
         self.fields["active"] = QCheckBox("Active")
         self.fields["active"].setChecked(bool(values.get("active", True)))
@@ -661,12 +686,43 @@ class EditRecordDialog(QDialog):
         self.fields["is_manager"].toggled.connect(self.fields["manager_title"].setEnabled)
         form.addRow("Manager title", self.fields["manager_title"])
 
-        for key, label in [("active_from", "Active from (YYYY-MM-DD)"),
-                           ("inactive_from", "Last active day (YYYY-MM-DD)")]:
-            edit = QLineEdit(str(values.get(key) or ""))
-            edit.setPlaceholderText("Optional")
-            form.addRow(label, edit)
-            self.fields[key] = edit
+        start_month = values.get("employment_start_month")
+        start_year = values.get("employment_start_year")
+        if not start_month or not start_year:
+            active_from = str(values.get("active_from") or "")
+            try:
+                parsed_start = QDate.fromString(active_from[:10], "yyyy-MM-dd")
+                if parsed_start.isValid():
+                    start_month, start_year = parsed_start.month(), parsed_start.year()
+            except (TypeError, ValueError):
+                pass
+        start_month = int(start_month or QDate.currentDate().month())
+        start_year = int(start_year or QDate.currentDate().year())
+        self.fields["employment_start_month"] = QComboBox()
+        for number, month_name in enumerate((
+            "January", "February", "March", "April", "May", "June",
+            "July", "August", "September", "October", "November", "December",
+        ), start=1):
+            self.fields["employment_start_month"].addItem(month_name, number)
+        self.fields["employment_start_month"].setCurrentIndex(start_month - 1)
+        form.addRow("Employment start month", self.fields["employment_start_month"])
+
+        self.fields["employment_start_year"] = QSpinBox()
+        self.fields["employment_start_year"].setRange(1950, QDate.currentDate().year() + 1)
+        self.fields["employment_start_year"].setValue(start_year)
+        form.addRow("Employment start year", self.fields["employment_start_year"])
+
+        added_at = values.get("directory_added_at")
+        added_text = str(added_at)[:10] if added_at else "Set automatically when saved"
+        added_note = QLabel(f"Added to directory: {added_text} · tenure starts from this date, not line assignment.")
+        added_note.setWordWrap(True)
+        added_note.setObjectName("muted")
+        form.addRow("Directory record", added_note)
+
+        self.fields["inactive_from"] = QLineEdit(str(values.get("inactive_from") or ""))
+        self.fields["inactive_from"].setPlaceholderText("YYYY-MM-DD · auto-filled when deactivated; editable")
+        form.addRow("Last active date", self.fields["inactive_from"])
+        self.fields["active"].toggled.connect(self._active_changed)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
@@ -680,10 +736,24 @@ class EditRecordDialog(QDialog):
                 out[key] = widget.isChecked()
             elif isinstance(widget, QComboBox):
                 out[key] = widget.currentData()
+            elif isinstance(widget, QDoubleSpinBox):
+                out[key] = widget.value()
+            elif isinstance(widget, QSpinBox):
+                out[key] = widget.value()
             else:
                 value = widget.text().strip()
                 out[key] = value or None
+        if not out.get("phone"):
+            out["plan"] = None
+            out["internet_allocated_gb"] = None
+            out["call_minutes_allocated"] = None
         return out
+
+    def _active_changed(self, active):
+        if active:
+            self.fields["inactive_from"].clear()
+        elif not self.fields["inactive_from"].text().strip():
+            self.fields["inactive_from"].setText(date.today().isoformat())
 
 
 class AssignPhoneDialog(QDialog):
@@ -1065,8 +1135,9 @@ class MainWindow(QMainWindow):
         heading.addWidget(add_user)
         layout.addLayout(heading)
 
-        self.staff_table = self._table(["Per Number", "First name", "Last name", "Professional number",
-                                        "Email", "Manager", "Active", "Active from", "Last active day"])
+        self.staff_table = self._table(["Per Number", "Name", "Professional phone", "Plan / allowances",
+                                        "Email", "Manager", "Status", "Employment start", "Added to directory",
+                                        "Last active date"])
         layout.addWidget(self.staff_table, 1)
 
         actions = QHBoxLayout()
@@ -1672,26 +1743,34 @@ class MainWindow(QMainWindow):
         data = self.api.get("/api/v1/directory")
         self.staff_records = data["staff"]
         self.line_records = data["lines"]
-        numbers_by_user = {}
+        line_by_user = {}
         for line in self.line_records:
             per_number = line.get("per_number")
             if per_number:
-                try:
-                    phone = normalize_tunisian_phone(line["phone"])
-                except ValueError:
-                    phone = str(line["phone"])
-                if phone not in numbers_by_user.setdefault(per_number, []):
-                    numbers_by_user[per_number].append(phone)
+                line_by_user[per_number] = line
         self.staff_table.setRowCount(len(self.staff_records))
         for i, row in enumerate(self.staff_records):
             fallback_first, fallback_last = self._split_name(row.get("name"))
             first_name = row.get("first_name") or fallback_first
             last_name = row.get("last_name") or fallback_last
-            phones = numbers_by_user.get(row["per_number"], [])
-            phone_text = ", ".join(format_tunisian_phone(phone) for phone in sorted(phones))
-            values = [row["per_number"], first_name, last_name, phone_text, row["email"],
-                      "Yes" if row["is_manager"] else "No", "Active" if row["active"] else "Inactive",
-                      row["active_from"], row["inactive_from"]]
+            line = line_by_user.get(row["per_number"], {})
+            phone_text = format_tunisian_phone(line["phone"]) if line.get("phone") else ""
+            plan = line.get("plan") or "—"
+            data_quota = line.get("internet_allocated_gb")
+            minute_quota = line.get("call_minutes_allocated")
+            allowances = (
+                f"{plan} · {float(data_quota or 0):g} GB · {float(minute_quota or 0):g} min"
+                if line else "—"
+            )
+            start = ""
+            if row.get("employment_start_month") and row.get("employment_start_year"):
+                start = f"{int(row['employment_start_month']):02d}/{row['employment_start_year']}"
+            elif row.get("active_from"):
+                start = str(row["active_from"])[:7]
+            values = [row["per_number"], f"{first_name} {last_name}".strip(), phone_text, allowances,
+                      row["email"], "Yes" if row["is_manager"] else "No",
+                      "Active" if row["active"] else "Inactive", start,
+                      str(row.get("directory_added_at") or "")[:10], row["inactive_from"]]
             self._fill_row(self.staff_table, i, values)
 
     @staticmethod
@@ -1716,7 +1795,11 @@ class MainWindow(QMainWindow):
             fallback_first, fallback_last = self._split_name(values.get("name"))
             first_name = values.get("first_name") or fallback_first
             last_name = values.get("last_name") or fallback_last
-            values = {**values, "first_name": first_name, "last_name": last_name}
+            assigned_line = next((line for line in self.line_records if line.get("per_number") == key), {})
+            line_fields = {field: assigned_line.get(field) for field in (
+                "phone", "plan", "internet_allocated_gb", "call_minutes_allocated"
+            )}
+            values = {**values, **line_fields, "first_name": first_name, "last_name": last_name}
         dialog = EditRecordDialog("Add user" if not values else "Edit user", values, self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
@@ -1730,9 +1813,20 @@ class MainWindow(QMainWindow):
         if not first_name or not last_name:
             QMessageBox.warning(self, "Name required", "Enter both a first name and a last name.")
             return
+        if not payload.get("phone") and (
+            payload.get("plan") or payload.get("internet_allocated_gb") or payload.get("call_minutes_allocated")
+        ):
+            QMessageBox.warning(self, "Phone number required", "Enter a professional number before saving its plan and allowances.")
+            return
         if payload.get("is_manager") and not payload.get("manager_title"):
             QMessageBox.warning(self, "Manager title required", "Select MR. or Mme. for this manager.")
             return
+        if payload.get("phone"):
+            try:
+                payload["phone"] = normalize_tunisian_phone(payload["phone"])
+            except ValueError as error:
+                QMessageBox.warning(self, "Invalid phone number", str(error))
+                return
         payload["name"] = f"{first_name} {last_name}"
         payload["first_name"] = first_name
         payload["last_name"] = last_name
@@ -1817,8 +1911,8 @@ class MainWindow(QMainWindow):
             "file_tag": (existing.get("file_tag") if existing else None) or "main",
             "file_label": (existing.get("file_label") if existing else None) or last_name.upper(),
             "active": bool(row["active"]),
-            "active_from": row.get("active_from"),
-            "inactive_from": row.get("inactive_from"),
+            "active_from": (existing.get("active_from") if existing else None) or date.today().isoformat(),
+            "inactive_from": (existing.get("inactive_from") if existing else None) or row.get("inactive_from"),
         }
         saved_phone = existing["phone"] if existing else phone
         self.api.put("/api/v1/lines/" + quote(saved_phone, safe=""), json=payload)

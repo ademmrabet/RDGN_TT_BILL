@@ -630,8 +630,6 @@ class ActiveDates(BaseModel):
 
     @model_validator(mode="after")
     def validate_date_range(self):
-        if not self.active and not self.inactive_from:
-            raise ValueError("Set the last active day before marking this record inactive.")
         if self.active_from and self.inactive_from and self.inactive_from < self.active_from:
             raise ValueError("The last active day cannot be before the active-from date.")
         return self
@@ -644,6 +642,12 @@ class StaffUpdate(ActiveDates):
     email: str | None = None
     is_manager: bool = False
     manager_title: str | None = None
+    phone: str | None = Field(default=None, max_length=40)
+    plan: str | None = Field(default=None, max_length=120)
+    internet_allocated_gb: float | None = Field(default=None, ge=0, le=100000)
+    call_minutes_allocated: float | None = Field(default=None, ge=0, le=1000000)
+    employment_start_month: int | None = Field(default=None, ge=1, le=12)
+    employment_start_year: int | None = Field(default=None, ge=1900, le=2200)
 
     @model_validator(mode="after")
     def normalize_name_fields(self):
@@ -670,6 +674,20 @@ class StaffUpdate(ActiveDates):
             self.manager_title = titles[title_key]
         else:
             self.manager_title = None
+        if (self.employment_start_month is None) != (self.employment_start_year is None):
+            raise ValueError("Choose both the employment start month and year.")
+        if self.employment_start_month is not None:
+            self.active_from = f"{self.employment_start_year:04d}-{self.employment_start_month:02d}-01"
+        elif self.active_from:
+            parsed_start = dt.date.fromisoformat(self.active_from)
+            self.employment_start_month = parsed_start.month
+            self.employment_start_year = parsed_start.year
+        if self.active_from and self.inactive_from and self.inactive_from < self.active_from:
+            raise ValueError("The last active day cannot be before the employment start month.")
+        if not self.phone and any(value is not None for value in (
+            self.plan, self.internet_allocated_gb, self.call_minutes_allocated
+        )):
+            raise ValueError("Enter a professional phone number before adding its plan or allowances.")
         return self
 
 
@@ -679,6 +697,14 @@ class LineUpdate(ActiveDates):
     display_name: str
     file_tag: str | None = None
     file_label: str | None = None
+    internet_allocated_gb: float | None = Field(default=None, ge=0, le=100000)
+    call_minutes_allocated: float | None = Field(default=None, ge=0, le=1000000)
+
+    @model_validator(mode="after")
+    def require_deactivation_date(self):
+        if not self.active and not self.inactive_from:
+            raise ValueError("Set the last active day before marking this line inactive.")
+        return self
 
 
 class DeclarationUpdate(BaseModel):
@@ -917,10 +943,13 @@ def dashboard_chart_data(chart_id: int, year: int, connection=Depends(get_db), u
 @router.get("/directory", dependencies=[Depends(require_permission("directory.view"))])
 def directory(connection=Depends(get_db)):
     staff_rows = connection.execute(
-        "SELECT per_number,name,first_name,last_name,email,is_manager,manager_title,active,active_from,inactive_from FROM staff ORDER BY name,per_number"
+        """SELECT per_number,name,first_name,last_name,email,is_manager,manager_title,active,
+        active_from,inactive_from,directory_added_at,employment_start_month,employment_start_year
+        FROM staff ORDER BY name,per_number"""
     ).fetchall()
     line_rows = connection.execute(
-        """SELECT phone,plan,per_number,display_name,file_tag,file_label,active,active_from,inactive_from
+        """SELECT phone,plan,per_number,display_name,file_tag,file_label,active,active_from,inactive_from,
+        internet_allocated_gb,call_minutes_allocated
         FROM lines ORDER BY display_name,phone"""
     ).fetchall()
     return {"staff": [dict(row) for row in staff_rows], "lines": [dict(row) for row in line_rows]}
@@ -928,19 +957,86 @@ def directory(connection=Depends(get_db)):
 
 @router.put("/staff/{per_number}", dependencies=[Depends(require_permission("staff.manage"))])
 def update_staff(per_number: str, payload: StaffUpdate, connection=Depends(get_db)):
+    existing_staff = connection.execute(
+        "SELECT active,inactive_from FROM staff WHERE per_number=? FOR UPDATE", (per_number,)
+    ).fetchone()
+    today = dt.date.today().isoformat()
+    inactive_from = payload.inactive_from
+    if payload.active:
+        inactive_from = None
+    elif not inactive_from:
+        inactive_from = (
+            existing_staff["inactive_from"]
+            if existing_staff is not None and not existing_staff["active"] and existing_staff["inactive_from"]
+            else today
+        )
+
+    normalized_phone = None
+    stored_phone = None
+    existing_line = None
+    if payload.phone:
+        try:
+            normalized_phone = normalize_tunisian_phone(payload.phone)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        matches = []
+        for line in connection.execute("SELECT phone,per_number FROM lines").fetchall():
+            try:
+                if normalize_tunisian_phone(line["phone"]) == normalized_phone:
+                    matches.append(line)
+            except ValueError:
+                continue
+        if len(matches) > 1:
+            raise HTTPException(status_code=409, detail="Duplicate saved entries resolve to this phone number.")
+        existing_line = matches[0] if matches else None
+        stored_phone = existing_line["phone"] if existing_line else normalized_phone
+        if existing_line and existing_line["per_number"] not in (None, per_number):
+            raise HTTPException(status_code=409, detail="This phone number is assigned to another user.")
+        other_line = connection.execute(
+            "SELECT phone FROM lines WHERE per_number=? AND phone<>? ORDER BY phone LIMIT 1",
+            (per_number, stored_phone),
+        ).fetchone()
+        if other_line:
+            raise HTTPException(
+                status_code=409,
+                detail=f"This user already has number {other_line['phone']}. Keep it in the form or reassign it first.",
+            )
+
     connection.execute(
-        """INSERT INTO staff(per_number,name,first_name,last_name,email,is_manager,manager_title,active,active_from,inactive_from)
-        VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(per_number) DO UPDATE SET name=excluded.name,
+        """INSERT INTO staff(per_number,name,first_name,last_name,email,is_manager,manager_title,active,
+        active_from,inactive_from,employment_start_month,employment_start_year)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(per_number) DO UPDATE SET name=excluded.name,
         first_name=excluded.first_name,last_name=excluded.last_name,email=excluded.email,
         is_manager=excluded.is_manager,manager_title=excluded.manager_title,
         active=excluded.active,active_from=excluded.active_from,
-        inactive_from=excluded.inactive_from""",
+        inactive_from=excluded.inactive_from,employment_start_month=excluded.employment_start_month,
+        employment_start_year=excluded.employment_start_year""",
         (per_number, payload.name, payload.first_name, payload.last_name, payload.email,
-         int(payload.is_manager), payload.manager_title, int(payload.active), payload.active_from, payload.inactive_from),
+         int(payload.is_manager), payload.manager_title, int(payload.active), payload.active_from, inactive_from,
+         payload.employment_start_month, payload.employment_start_year),
     )
+    if stored_phone:
+        line_display_name = f"{payload.first_name} {payload.last_name}".strip()
+        file_label = (payload.last_name or "").upper() or None
+        if existing_line:
+            connection.execute(
+                """UPDATE lines SET plan=?,per_number=?,display_name=?,file_label=COALESCE(file_label,?),
+                active=?,inactive_from=?,internet_allocated_gb=?,call_minutes_allocated=? WHERE phone=?""",
+                (payload.plan, per_number, line_display_name, file_label, int(payload.active), inactive_from,
+                 payload.internet_allocated_gb, payload.call_minutes_allocated, stored_phone),
+            )
+        else:
+            connection.execute(
+                """INSERT INTO lines(phone,plan,per_number,display_name,file_tag,file_label,active,active_from,
+                inactive_from,internet_allocated_gb,call_minutes_allocated)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                (stored_phone, payload.plan, per_number, line_display_name, "main", file_label,
+                 int(payload.active), today, inactive_from, payload.internet_allocated_gb,
+                 payload.call_minutes_allocated),
+            )
     db.log(connection, "edit_staff", per_number)
     connection.commit()
-    return {"saved": True}
+    return {"saved": True, "phone": normalized_phone}
 
 
 @router.put("/lines/{phone}", dependencies=[Depends(require_permission("lines.manage"))])

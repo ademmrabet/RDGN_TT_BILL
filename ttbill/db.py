@@ -10,12 +10,15 @@ CREATE TABLE IF NOT EXISTS staff(
   per_number TEXT PRIMARY KEY, name TEXT NOT NULL, first_name TEXT, last_name TEXT, email TEXT,
   manager_title TEXT,
   is_manager INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1,
-  active_from TEXT, inactive_from TEXT
+  active_from TEXT, inactive_from TEXT,
+  directory_added_at DATE NOT NULL DEFAULT CURRENT_DATE,
+  employment_start_month SMALLINT, employment_start_year SMALLINT
 );
 CREATE TABLE IF NOT EXISTS lines(
   phone TEXT PRIMARY KEY, plan TEXT, per_number TEXT REFERENCES staff(per_number),
   display_name TEXT, file_tag TEXT, file_label TEXT, active INTEGER NOT NULL DEFAULT 1,
-  active_from TEXT, inactive_from TEXT
+  active_from TEXT, inactive_from TEXT,
+  internet_allocated_gb NUMERIC(12,3), call_minutes_allocated NUMERIC(12,2)
 );
 CREATE TABLE IF NOT EXISTS invoices(
   id BIGSERIAL PRIMARY KEY, month TEXT, file_name TEXT, invoice_no TEXT UNIQUE,
@@ -206,8 +209,12 @@ def initialize_database(connection):
     migrations = {
         "staff": [("first_name", "TEXT"), ("last_name", "TEXT"), ("manager_title", "TEXT"),
                   ("active", "INTEGER NOT NULL DEFAULT 1"),
-                  ("active_from", "TEXT"), ("inactive_from", "TEXT")],
-        "lines": [("active_from", "TEXT"), ("inactive_from", "TEXT")],
+                  ("active_from", "TEXT"), ("inactive_from", "TEXT"),
+                  ("directory_added_at", "DATE"),
+                  ("employment_start_month", "SMALLINT"), ("employment_start_year", "SMALLINT")],
+        "lines": [("active_from", "TEXT"), ("inactive_from", "TEXT"),
+                  ("internet_allocated_gb", "NUMERIC(12,3)"),
+                  ("call_minutes_allocated", "NUMERIC(12,2)")],
         "line_bills": [("owner_per_number", "TEXT"), ("pdf_alt_path", "TEXT")],
         "declarations": [
             ("reminder_sent_at", "TEXT"),
@@ -219,6 +226,13 @@ def initialize_database(connection):
     for table, columns in migrations.items():
         for name, definition in columns:
             _ensure_column(connection, table, name, definition)
+    connection.execute("""UPDATE staff AS s SET directory_added_at=(
+        SELECT MIN(a.at)::date FROM audit_log a
+        WHERE a.action='edit_staff' AND a.detail=s.per_number)
+        WHERE directory_added_at IS NULL""")
+    connection.execute("UPDATE staff SET directory_added_at=CURRENT_DATE WHERE directory_added_at IS NULL")
+    connection.execute("ALTER TABLE staff ALTER COLUMN directory_added_at SET DEFAULT CURRENT_DATE")
+    connection.execute("ALTER TABLE staff ALTER COLUMN directory_added_at SET NOT NULL")
     connection.execute("""UPDATE line_bills SET owner_per_number=(
         SELECT per_number FROM lines WHERE lines.phone=line_bills.phone)
         WHERE owner_per_number IS NULL""")
